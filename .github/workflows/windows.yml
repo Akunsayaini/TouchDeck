@@ -1,0 +1,45 @@
+name: Windows release
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust for Windows x64
+        run: rustup toolchain install 1.90.0-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
+      - name: Select compiler
+        run: rustup override set 1.90.0-x86_64-pc-windows-msvc
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Lint Windows code and tests
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run portable and Windows tests
+        run: cargo test --locked --all-targets
+      - name: Build release
+        run: cargo build --release --locked
+      - name: Check configuration and start the independent guard
+        run: .\target\release\touchdeck.exe --check
+      - name: Collect portable executable and instructions
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item target/release/touchdeck.exe, README.md, touchdeck.example.ini -Destination dist
+          (Get-FileHash dist/touchdeck.exe -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt
+      - name: Upload Windows x64 executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: TouchDeck-windows-x64
+          path: dist/
+          if-no-files-found: error
